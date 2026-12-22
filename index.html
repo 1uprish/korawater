@@ -6,14 +6,23 @@
   <title>korawater</title>
   <meta name="description" content="The First Drop — a Kora brand film. Inspired by the Odia letter ‘ka’, the first sound in our script and the first drop from our source.">
   <meta name="theme-color" content="#0E2E1B">
-  <link rel="icon" href="assets/logos/favicon.svg?v=530" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=530">
+  <!-- Optional cookieless analytics: paste your GoatCounter count URL in content to enable -->
+  <meta name="kora-analytics" content="">
+  <link rel="icon" href="assets/logos/favicon.svg?v=540" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/logos/apple-touch-icon.png" sizes="180x180">
+  <link rel="stylesheet" href="styles.css?v=540">
 </head>
 <body>
 
   <main class="film" id="film" aria-label="Kora — The First Drop">
     <div class="film__backdrop" aria-hidden="true">
-      <img src="assets/art/kora-wetland.webp" alt="" width="1920" height="1080" decoding="async">
+      <picture>
+        <source media="(max-aspect-ratio: 1 / 1)" srcset="assets/art/kora-wetland-portrait.webp">
+        <img src="assets/art/kora-wetland-1440.webp"
+             srcset="assets/art/kora-wetland-640.webp 640w, assets/art/kora-wetland-1024.webp 1024w, assets/art/kora-wetland-1440.webp 1440w, assets/art/kora-wetland-1600.webp 1600w, assets/art/kora-wetland-1920.webp 1920w"
+             sizes="(max-aspect-ratio: 16 / 9) 177vh, 100vw"
+             alt="" width="1920" height="1080" decoding="async">
+      </picture>
     </div>
     <div class="film__frame" id="frame">
       <div class="lockup" id="lockup">
@@ -57,6 +66,6 @@
     <canvas class="footer__flies" id="footerFlies" aria-hidden="true"></canvas>
   </footer>
 
-  <script src="script.js?v=530"></script>
+  <script src="script.js?v=540"></script>
 </body>
 </html>

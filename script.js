@@ -500,7 +500,7 @@
         angle: p.angle, targetAngle: p.angle,
         state: 'perch',
         tx: p.x, ty: p.y, aim: 'perch',
-        perchT: 1.0 + i * 1.6 + rand() * 0.6,
+        perchT: 0.16 + i * 1.5 + rand() * 0.3,
         approachX: 0, approachY: 1,
         grounded: 1, gv: 0,
         rest: 0.66 + rand() * 0.22,
@@ -536,7 +536,7 @@
       b.vx = 0; b.vy = 0;
       b.angle = p.angle; b.targetAngle = p.angle;
       b.tx = p.x; b.ty = p.y;
-      b.perchT = 1.0 + i * 1.5 + F.rand() * 0.6;
+      b.perchT = 0.18 + i * 1.4 + F.rand() * 0.35;
       b.approachX = 0; b.approachY = 1;
       b.grounded = 1; b.gv = 0;
       b.flap = 0; b.airT = 0; b.landT = 0;
@@ -787,10 +787,10 @@
       wind.x = x; wind.y = y;
       wind.vx += (ivx - wind.vx) * 0.5;
       wind.vy += (ivy - wind.vy) * 0.5;
-      wind.pulse = 1;
 
       const pspeed = Math.sqrt(wind.vx * wind.vx + wind.vy * wind.vy);
       if (pspeed < 28) return; // a resting or drifting pointer stays calm
+      wind.pulse = Math.max(wind.pulse, clamp(pspeed / 140, 0.35, 1));
 
       // Startle perched/landing butterflies within reach, carrying the
       // pointer's velocity direction and projecting the escape forward.
@@ -1115,4 +1115,21 @@
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => { build(); });
   }
+})();
+
+/* ══════════════════════════════════════════════════════════════════
+   OPTIONAL ANALYTICS — cookieless, third-party-free until enabled.
+   Paste a GoatCounter count URL into the kora-analytics meta tag in
+   index.html (e.g. https://korawater.goatcounter.com/count) and this
+   loads their lightweight counter script. Empty content = no request.
+   ══════════════════════════════════════════════════════════════════ */
+(() => {
+  const meta = document.querySelector('meta[name="kora-analytics"]');
+  const endpoint = meta && meta.content.trim();
+  if (!endpoint) return;
+  const s = document.createElement('script');
+  s.async = true;
+  s.src = 'https://gc.zgo.at/count.js';
+  s.dataset.goatcounter = endpoint;
+  document.body.appendChild(s);
 })();

@@ -7,16 +7,14 @@
 /* ── Fonts ─────────────────────────────────────────────────────── */
 @font-face {
   font-family: 'Bedross';
-  src: url('assets/fonts/Bedross-Regular.woff2') format('woff2'),
-       url('assets/fonts/Bedross-Regular.otf') format('opentype');
+  src: url('assets/fonts/Bedross-Regular.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Bedross';
-  src: url('assets/fonts/Bedross-Italic.woff2') format('woff2'),
-       url('assets/fonts/Bedross-Italic.otf') format('opentype');
+  src: url('assets/fonts/Bedross-Italic.woff2') format('woff2');
   font-weight: 400;
   font-style: italic;
   font-display: swap;
@@ -95,6 +93,11 @@ p { margin: 0; }
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+}
+.film__backdrop picture {
+  position: absolute;
+  inset: 0;
+  display: block;
 }
 .film__backdrop img {
   position: absolute;
