@@ -242,8 +242,7 @@ p { margin: 0; }
   margin-inline: auto;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  background: #F8F6F0;
-  box-shadow: 0 0 0 1px rgba(249, 245, 237, .10);
+  background: transparent;
 }
 .footer__art-img,
 .footer__art-canvas {

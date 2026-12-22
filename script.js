@@ -612,7 +612,6 @@
 
   const DURATION = D.duration;            // 60,000 ms
   const RADIUS_N = D.radius / D.width;    // brush radius relative to panel width
-  const PAPER = '#F8F6F0';
 
   /* ── Small patch buffer + soft brush stamp ─────────────────── */
   const patch = document.createElement('canvas');
@@ -692,11 +691,10 @@
     }
   }
 
-  function fillPaper() {
+  function clearCanvas() {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = PAPER;
-    ctx.fillRect(0, 0, pxW, pxH);
+    ctx.clearRect(0, 0, pxW, pxH);
   }
 
   function build() {
@@ -710,7 +708,7 @@
     canvas.height = pxH;
     radiusPx = RADIUS_N * pxW;
     makeStamp();
-    fillPaper();
+    clearCanvas();
     lastStamp = -1;
     advance(Math.min(elapsed, DURATION));
     return true;
@@ -746,7 +744,7 @@
     state = 'drawing';
     if (first) {
       wrap.classList.add('canvas-active');
-      fillPaper();
+      clearCanvas();
       advance(0); // first touch of colour appears immediately
     }
     last = performance.now();
