@@ -1,0 +1,269 @@
+/* ══════════════════════════════════════════════════════════════════
+   KORA — The First Drop
+   A logo film and a wordmark footer. Nothing else.
+   Logo, palette and type follow Kora Brand Guideline v1.0.
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ── Fonts ─────────────────────────────────────────────────────── */
+@font-face {
+  font-family: 'Bedross';
+  src: url('assets/fonts/Bedross-Regular.woff2') format('woff2'),
+       url('assets/fonts/Bedross-Regular.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Bedross';
+  src: url('assets/fonts/Bedross-Italic.woff2') format('woff2'),
+       url('assets/fonts/Bedross-Italic.otf') format('opentype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'General Sans';
+  src: url('assets/fonts/GeneralSans-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'General Sans';
+  src: url('assets/fonts/GeneralSans-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ── Tokens ────────────────────────────────────────────────────── */
+:root {
+  --green: #0E2E1B;      /* Canopy Green */
+  --cream: #F9F5ED;      /* Spring White */
+  --sage: #B9CBA5;       /* Sage Leaf */
+  --teal: #7BADA6;       /* Mineral Teal */
+
+  --font-display: 'Bedross', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-sans: 'General Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* ── Reset ─────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+html {
+  background: var(--green);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  min-height: 100svh;
+  background: var(--green);
+  color: var(--cream);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+img, svg, canvas { display: block; }
+button { font: inherit; color: inherit; }
+p { margin: 0; }
+::selection { background: var(--cream); color: var(--green); }
+:focus-visible { outline: 2px solid var(--cream); outline-offset: 4px; border-radius: 4px; }
+
+/* ══════════════════════════════════════════════════════════════════
+   THE FILM
+   ══════════════════════════════════════════════════════════════════ */
+.film {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  overflow: hidden;
+  background: var(--green);
+  color: var(--cream);
+}
+
+.film__frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 100svh;
+  padding: 24px;
+}
+
+.lockup {
+  --lw: clamp(200px, min(21.2vw, 37vh), 306px);
+  position: relative;
+  width: var(--lw);
+  height: calc(var(--lw) * 1.37475);
+}
+.mark-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: calc(var(--lw) * .95456);
+}
+.mark {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+.word {
+  position: absolute;
+  left: 5.16%;
+  top: calc(var(--lw) * 1.161);
+  width: 94.42%;
+  height: calc(var(--lw) * .21435);
+  fill: var(--cream);
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   FOOTER
+   ══════════════════════════════════════════════════════════════════ */
+.footer {
+  --gutter: clamp(20px, 3.33vw, 48px);
+  --meta-h: clamp(64px, 5.6vw, 84px);
+  position: relative;
+  background: var(--green);
+  color: var(--cream);
+  border-top: 1px solid rgba(249, 245, 237, .14);
+}
+
+/* Hairline guides + nodes, like drafting marks */
+.footer__guides { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.footer__guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(249, 245, 237, .085);
+}
+.footer__guide--l { left: var(--gutter); }
+.footer__guide--r { right: var(--gutter); }
+.footer__node {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(185, 203, 165, .6);
+  box-shadow: 0 0 0 3px var(--green);
+  transform: translate(-50%, -50%);
+}
+.footer__node--tl { left: var(--gutter); top: 0; }
+.footer__node--tr { left: auto; right: var(--gutter); top: 0; transform: translate(50%, -50%); }
+.footer__node--bl { left: var(--gutter); top: var(--meta-h); }
+.footer__node--br { left: auto; right: var(--gutter); top: var(--meta-h); transform: translate(50%, -50%); }
+
+.footer__meta {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 24px;
+  height: var(--meta-h);
+  padding: 0 calc(var(--gutter) + clamp(14px, 2.8vw, 44px));
+  border-bottom: 1px solid rgba(249, 245, 237, .09);
+}
+.footer__copy,
+.footer__made,
+.footer__mail {
+  font: 500 12.5px/1.4 var(--font-sans);
+  letter-spacing: -.005em;
+  color: rgba(249, 245, 237, .64);
+}
+.footer__made { justify-self: center; color: rgba(249, 245, 237, .76); }
+.footer__mail {
+  justify-self: end;
+  color: rgba(249, 245, 237, .74);
+  text-decoration: none;
+  transition: color .2s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .footer__mail:hover { color: var(--cream); text-decoration: underline; text-underline-offset: 3px; }
+}
+
+.footer__stage {
+  position: relative;
+  z-index: 2;
+  padding: clamp(34px, 4vw, 52px) calc(var(--gutter) + clamp(10px, 2.4vw, 36px)) 0;
+}
+.footer__wordmark {
+  position: relative;
+  width: 100%;
+  max-width: 1660px;
+  margin-inline: auto;
+  aspect-ratio: 315.8 / 76.4;
+}
+
+/* Solid wordmark before the dot canvas is ready (and without JS) */
+.footer__fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--cream);
+}
+.footer__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.footer__wordmark.has-dots .footer__fallback { display: none; }
+.footer__wordmark.has-dots .footer__canvas { opacity: 1; }
+
+/* ══════════════════════════════════════════════════════════════════
+   RESPONSIVE
+   ══════════════════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  .footer__guides { display: none; }
+  .footer__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    height: auto;
+    padding: 16px var(--gutter);
+  }
+  .footer__copy { order: 1; flex-basis: 100%; }
+  .footer__mail { order: 2; }
+  .footer__made { order: 3; justify-self: auto; }
+  .footer__stage { padding: 36px calc(var(--gutter) + 8px) 0; }
+}
+
+@media (max-width: 760px) {
+  .film__frame { padding: 20px; }
+  .lockup { --lw: clamp(196px, min(56vw, 36vh), 260px); }
+}
+
+@media (max-width: 520px) {
+  .footer__copy, .footer__made, .footer__mail { font-size: 11.5px; }
+  .footer__stage { padding: 32px 14px 0; }
+}
+
+@media (max-width: 360px) {
+  .lockup { --lw: clamp(180px, 54vw, 200px); }
+  .footer__stage { padding: 30px 10px 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .footer__mail, .footer__mail:hover { transition: none; text-decoration: none; }
+}
