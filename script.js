@@ -380,15 +380,28 @@
   }
 
   /* ── Butterflies ──────────────────────────────────────────────
-     Three small butterflies rest on the dotted letters, take off one
-     by one, weave around the whole footer and settle on a letter
-     again. Drawn on their own overlay canvas so the dot field stays
-     untouched; the simulation advances only while the footer is on
-     screen, so they pause off-screen and pick up where they left. */
+     Three small butterflies live in the footer: they rest on the
+     dotted letters, take off, weave around, and settle again.
+
+     Motion is springs, not keyframes:
+       · flight is a critically damped 2D spring toward a waypoint,
+         with a flutter force across the line of travel;
+       · landing is the same spring settling onto a real dot (angle
+         and wing fold relax through springs too — never a snap);
+       · the pointer is wind: a flick sweeps nearby butterflies and
+         startles perched ones with momentum projected forward from
+         the pointer's velocity; a press ring wakes them as it passes;
+       · any state is interruptible — a startle mid-landing carries
+         the live velocity into a new target (velocity handoff);
+       · departures reverse along the direction they arrived from;
+       · footer edges rubber-band instead of clamping;
+       · off-screen the simulation stops; reduced motion shows them
+         perched and still, painted once.                            */
   const footerEl = wrap.closest('.footer') || wrap.parentElement;
   const flyCanvas = document.getElementById('footerFlies');
   const fctx = flyCanvas ? flyCanvas.getContext('2d') : null;
   let flight = null;
+  let pressSeq = 0;
 
   const WINGS = [
     { fore: '#F2D7A0', edge: '#D49A48', hind: '#EBC06F', hindEdge: '#BF8238', body: '#4D3A22', spot: '#F9F5ED', accent: '#7BADA6', alpha: 0.95 },
@@ -396,8 +409,27 @@
     { fore: '#EFEAD5', edge: '#AEC19A', hind: '#D6DEC1', hindEdge: '#91A97D', body: '#3B3A2C', spot: '#E8B27A', accent: '#F9F5ED', alpha: 0.94 }
   ];
   const PERCH_ZONES = [0.12, 0.36, 0.58, 0.86]; // K, O, R, A
+  const LAUNCH_DRAG = 0.998;                    // Apple's scroll-style projection rate
+
+  // The pointer's wake, in footer-local coordinates.
+  const wind = { x: 0, y: 0, ex: 0, ey: 0, vx: 0, vy: 0, pulse: 0, lastEvt: 0, last: 0 };
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  // Apple's momentum projection: (v/1000)·d/(1−d).
+  function project(velocity, decel) {
+    return (velocity / 1000) * decel / (1 - decel);
+  }
+
+  // Asymptotic edge resistance: the further past the bound, the less it moves.
+  function rubberBand(overshoot, dim) {
+    return (overshoot * dim * 0.55) / (dim + 0.55 * Math.abs(overshoot));
+  }
+  function softBound(v, lo, hi, dim) {
+    if (v < lo) return lo - rubberBand(lo - v, dim);
+    if (v > hi) return hi + rubberBand(v - hi, dim);
+    return v;
+  }
 
   function buildButterflies() {
     if (!fctx || !footerEl || !state) return;
@@ -464,21 +496,27 @@
       flight.list.push({
         pal: WINGS[i],
         s: size * (0.86 + rand() * 0.24),
-        x: p.x, y: p.y, vx: 0, vy: 0, angle: p.angle,
+        x: p.x, y: p.y, vx: 0, vy: 0,
+        angle: p.angle, targetAngle: p.angle,
         state: 'perch',
-        perchT: 1.0 + i * 1.7 + rand() * 0.7,
+        tx: p.x, ty: p.y, aim: 'perch',
+        perchT: 1.0 + i * 1.6 + rand() * 0.6,
+        approachX: 0, approachY: 1,
+        grounded: 1, gv: 0,
         rest: 0.66 + rand() * 0.22,
         flap: rand() * TAU,
-        flapHz: 5.6 + rand() * 1.6,
-        cruise: Math.max(58, Math.min(118, fw * 0.066)) * (0.86 + rand() * 0.28),
-        tx: p.x, ty: p.y, perchTarget: false, targetAngle: p.angle,
-        flyT: 0, maxFly: 5 + rand() * 5,
-        f1: 2.1 + rand() * 1.8,
-        f2: 4.6 + rand() * 2.6,
+        flapHz: 5.4 + rand() * 1.5,
+        cruise: Math.max(58, Math.min(112, fw * 0.064)) * (0.88 + rand() * 0.26),
+        cruiseOmega: TAU / (0.8 + rand() * 0.18),
+        landOmega: TAU / (0.5 + rand() * 0.1),
+        airT: 0, maxFly: 4.6 + rand() * 5.6, landT: 0,
+        sprint: 0, cooldown: 0, lastRing: 0,
+        f1: 1.9 + rand() * 1.6,
+        f2: 4.2 + rand() * 2.4,
         f3: 6 + rand() * 3,
         f4: 1.2 + rand() * 1.3,
         p1: rand() * TAU, p2: rand() * TAU, p3: rand() * TAU, p4: rand() * TAU,
-        wAmp: 0.45 + rand() * 0.35
+        wAmp: 0.7 + rand() * 0.45
       });
     }
   }
@@ -486,115 +524,324 @@
   function resetButterflies() {
     const F = flight;
     if (!F) return;
+    wind.pulse = 0;
+    wind.vx = 0; wind.vy = 0; wind.lastEvt = 0;
     const zones = [0.36, 0.12, 0.86];
     for (let i = 0; i < F.list.length; i++) {
       const b = F.list[i];
       const p = F.pickPerch(zones[i % 3]);
       b.state = 'perch';
-      b.x = p.x; b.y = p.y; b.angle = p.angle;
+      b.aim = 'perch';
+      b.x = p.x; b.y = p.y;
       b.vx = 0; b.vy = 0;
-      b.perchT = 1.1 + i * 1.6 + F.rand() * 0.6;
-      b.flap = 0; b.flyT = 0;
-      b.tx = b.x; b.ty = b.y; b.perchTarget = false;
+      b.angle = p.angle; b.targetAngle = p.angle;
+      b.tx = p.x; b.ty = p.y;
+      b.perchT = 1.0 + i * 1.5 + F.rand() * 0.6;
+      b.approachX = 0; b.approachY = 1;
+      b.grounded = 1; b.gv = 0;
+      b.flap = 0; b.airT = 0; b.landT = 0;
+      b.sprint = 0; b.cooldown = 0; b.lastRing = 0;
     }
   }
 
-  function pickTarget(b, F, allowPerch) {
-    b.flyT = 0;
-    b.maxFly = 4.5 + F.rand() * 5.5;
-    if (allowPerch && F.rand() < 0.42) {
+  function beginCruise(b, F, vx, vy, tx, ty, aim) {
+    b.state = 'cruise';
+    b.aim = aim;
+    b.tx = tx; b.ty = ty;
+    b.vx += vx; b.vy += vy;
+    b.airT = 0;
+    b.maxFly = 4.6 + F.rand() * 5.6;
+    b.cooldown = Math.max(b.cooldown, 0.3);
+  }
+
+  function chooseNext(b, F) {
+    b.airT = 0;
+    b.maxFly = 4.6 + F.rand() * 5.6;
+    if (F.rand() < 0.44) {
       const p = F.pickPerch();
       b.tx = p.x; b.ty = p.y;
-      b.perchTarget = true;
       b.targetAngle = p.angle;
+      b.aim = 'perch';
     } else {
       const a = F.airPoint();
       b.tx = a.x; b.ty = a.y;
-      b.perchTarget = false;
+      b.aim = 'air';
     }
+    b.state = 'cruise';
   }
 
-  function updateButterflies(dt) {
+  // Startle: carry live velocity, add the escape impulse, aim at a point
+  // projected ahead from the pointer's momentum. Works from any state.
+  function startle(b, F, ex, ey, launch, projected) {
+    const n = Math.sqrt(ex * ex + ey * ey);
+    if (n < 1e-4) { ex = -b.approachX; ey = -b.approachY; }
+    else { ex /= n; ey /= n; }
+    if (!ex && !ey) { ex = 0; ey = -1; }
+    const tx = clamp(b.x + ex * projected, F.marginX, F.w - F.marginX);
+    const ty = clamp(b.y + ey * projected, F.marginY, F.h - F.marginY);
+    beginCruise(b, F, ex * launch, ey * launch, tx, ty, 'air');
+    b.sprint = 1;
+    b.cooldown = 0.65;
+    b.maxFly = 3.2 + F.rand() * 2.4;
+    b.flap = 0;
+    if (b.grounded > 0.8) b.grounded = 0.8;
+  }
+
+  function updateButterflies(dt, now) {
     const F = flight;
     if (!F) return;
     F.t += dt;
     const t = F.t;
+
+    // The pointer's wake fades once the pointer rests.
+    if (wind.pulse > 0) {
+      wind.pulse *= Math.exp(-dt * 4.4);
+      if (wind.pulse < 0.015) wind.pulse = 0;
+    }
+
+    // Live press rings in footer-local space.
+    let rings = null;
+    for (let k = 0; k < presses.length; k++) {
+      const d = presses[k];
+      const age = Math.max(0, now - d.t0) / 1000;
+      if (age * 1000 >= PRESS_LIFE) continue;
+      (rings || (rings = [])).push({ id: d.id, x: F.ox + d.x, y: F.oy + d.y, ring: age * PRESS_SPEED, strength: d.strength });
+    }
+
+    const reachW = Math.max(120, Math.min(210, F.w * 0.13));
+    const lift = Math.max(58, Math.min(100, F.w * 0.058));
+
     for (let k = 0; k < F.list.length; k++) {
       const b = F.list[k];
+      if (b.cooldown > 0) b.cooldown -= dt;
+      if (b.sprint > 0) {
+        b.sprint *= Math.exp(-dt * 1.5);
+        if (b.sprint < 0.02) b.sprint = 0;
+      }
+
+      // A press ring wakes a resting or landing butterfly as it passes.
+      if (rings && b.cooldown <= 0) {
+        for (let r = 0; r < rings.length; r++) {
+          const ring = rings[r];
+          if (b.lastRing === ring.id) continue;
+          const dx = b.x - ring.x;
+          const dy = b.y - ring.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (ring.ring > 2 && dist < ring.ring + 34 && dist > ring.ring - 14) {
+            b.lastRing = ring.id;
+            let ex, ey;
+            if (dist > 3) { ex = dx / dist; ey = dy / dist; }
+            else { ex = -b.approachX; ey = -b.approachY; }
+            startle(b, F, ex, ey, 64 + 105 * ring.strength, 63 + 80 * ring.strength);
+            break;
+          }
+        }
+      }
+
+      // Wing fold relaxes through a spring toward 1 (perched) or 0 (flying).
+      {
+        const targetG = b.state === 'perch' ? 1 : 0;
+        const gSteps = dt > 0.022 ? 2 : 1;
+        const hG = dt / gSteps;
+        const wG = 10.5;
+        for (let s = 0; s < gSteps; s++) {
+          const ga = wG * wG * (targetG - b.grounded) - 2 * wG * b.gv;
+          b.gv += ga * hG;
+          b.grounded += b.gv * hG;
+        }
+      }
+
       if (b.state === 'perch') {
         b.perchT -= dt;
         if (b.perchT <= 0) {
-          // Lift off toward an airborne waypoint.
-          b.state = 'fly';
-          b.flyT = 0;
-          b.maxFly = 4.5 + F.rand() * 5.5;
+          // Leave the way it came: reverse the landing approach, then arc away.
           const a = F.airPoint();
-          b.tx = a.x; b.ty = a.y;
-          b.perchTarget = false;
-          b.angle = -Math.PI / 2 + (-0.6 + F.rand() * 1.2);
-          b.vx = Math.cos(b.angle) * b.cruise * 0.5;
-          b.vy = Math.sin(b.angle) * b.cruise * 0.5;
-          b.flap = F.rand() * TAU;
-        }
-        continue;
-      }
-
-      b.flyT += dt;
-      const dx = b.tx - b.x;
-      const dy = b.ty - b.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      const base = Math.atan2(dy, dx);
-      const near = Math.min(1, dist / 70);
-      const wob = (Math.sin(t * b.f1 + b.p1) * b.wAmp + Math.sin(t * b.f2 + b.p2) * b.wAmp * 0.55) * (0.35 + 0.65 * near);
-      let va = Math.atan2(b.vy, b.vx);
-      let da = base + wob - va;
-      while (da > Math.PI) da -= TAU;
-      while (da < -Math.PI) da += TAU;
-      va += da * (1 - Math.exp(-dt * 6.5));
-
-      const easeIn = b.perchTarget ? Math.min(1, dist / 54) : Math.min(1, 0.4 + dist / 160);
-      const speed = b.cruise * (0.32 + 0.68 * easeIn) * (0.86 + 0.14 * Math.sin(t * b.f3 + b.p3));
-      b.vx = Math.cos(va) * speed;
-      b.vy = Math.sin(va) * speed;
-      b.x = clamp(b.x + b.vx * dt, F.marginX, F.w - F.marginX);
-      b.y = clamp(b.y + b.vy * dt, F.marginY, F.h - F.marginY);
-      b.angle = va;
-      b.flap += dt * TAU * b.flapHz * (0.72 + 0.32 * (0.5 + 0.5 * Math.sin(t * b.f4 + b.p4)));
-
-      if (dist < (b.perchTarget ? 7 : 14)) {
-        if (b.perchTarget) {
-          b.state = 'perch';
-          b.x = clamp(b.tx, F.marginX, F.w - F.marginX);
-          b.y = clamp(b.ty, F.marginY, F.h - F.marginY);
-          b.angle = b.targetAngle;
-          b.vx = 0; b.vy = 0;
+          let rx = -b.approachX;
+          let ry = -b.approachY;
+          if (!rx && !ry) { rx = 0; ry = -1; }
+          beginCruise(b, F, rx * lift, ry * lift - 8, a.x, a.y, 'air');
           b.flap = 0;
-          b.perchT = 1.9 + F.rand() * 2.9;
-        } else {
-          pickTarget(b, F, true);
         }
-      } else if (b.flyT > b.maxFly) {
-        pickTarget(b, F, true);
+      } else {
+        b.airT += dt;
+        const dx = b.tx - b.x;
+        const dy = b.ty - b.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const omega = b.state === 'land' ? b.landOmega : b.cruiseOmega;
+
+        // Two half-steps keep the explicit spring stable at low frame rates.
+        const steps = dt > 0.022 ? 2 : 1;
+        const h = dt / steps;
+        const flutterScale = b.state === 'cruise' ? (b.aim === 'perch' ? 0.5 : 1) * clamp((dist - 16) / 110, 0, 1) : 0;
+        for (let s = 0; s < steps; s++) {
+          let ax = omega * omega * (b.tx - b.x) - 2 * omega * b.vx;
+          let ay = omega * omega * (b.ty - b.y) - 2 * omega * b.vy;
+
+          // Flutter across the path while cruising; it dies away into a landing.
+          if (flutterScale > 0) {
+            const sp0 = Math.sqrt(b.vx * b.vx + b.vy * b.vy) || 1;
+            const fw = b.wAmp * (Math.sin(t * b.f1 + b.p1) + 0.55 * Math.sin(t * b.f2 + b.p2));
+            const fa = fw * 170 * flutterScale;
+            ax += (-b.vy / sp0) * fa;
+            ay += (b.vx / sp0) * fa;
+          }
+
+          // The pointer's wake sweeps flying butterflies in its direction.
+          if (wind.pulse > 0.02) {
+            const wx = b.x - wind.x;
+            const wy = b.y - wind.y;
+            const wd = Math.sqrt(wx * wx + wy * wy);
+            if (wd < reachW) {
+              const f = 1 - wd / reachW;
+              const ff = f * f * (3 - 2 * f);
+              const wk = 9.0 * ff * wind.pulse;
+              ax += (wind.vx - b.vx) * wk;
+              ay += (wind.vy - b.vy) * wk;
+            }
+          }
+
+          b.vx += ax * h;
+          b.vy += ay * h;
+
+          // Soft speed ceiling: exponential drag toward cruising speed.
+          const cap = b.cruise * (1.06 + b.sprint * 1.05);
+          const sp1 = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+          if (sp1 > cap) {
+            const nf = 1 - (1 - Math.exp(-h * 10)) * (1 - cap / sp1);
+            b.vx *= nf; b.vy *= nf;
+          }
+          b.x += b.vx * h;
+          b.y += b.vy * h;
+        }
+
+        // Wingbeat phase
+        b.flap += dt * TAU * b.flapHz * (0.72 + 0.32 * (0.5 + 0.5 * Math.sin(t * b.f4 + b.p4)));
+
+        const ndx = b.tx - b.x;
+        const ndy = b.ty - b.y;
+        const nd = Math.sqrt(ndx * ndx + ndy * ndy);
+        const spd = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+
+        if (b.state === 'cruise') {
+          const thresh = b.aim === 'perch' ? 46 : 24;
+          if (nd < thresh) {
+            if (b.aim === 'perch') {
+              // Hand off from cruising to a critically damped landing spring.
+              b.state = 'land';
+              b.landT = 0;
+              if (spd > 6) { b.approachX = b.vx / spd; b.approachY = b.vy / spd; }
+            } else {
+              chooseNext(b, F);
+            }
+          } else if (b.aim === 'air' && b.airT > b.maxFly) {
+            chooseNext(b, F);
+          }
+        } else {
+          b.landT += dt;
+          if ((nd < 1.4 && spd < 9) || b.landT > 2.6) {
+            b.state = 'perch';
+            b.aim = 'perch';
+            b.x = b.tx; b.y = b.ty;
+            b.vx = 0; b.vy = 0;
+            b.angle = b.targetAngle;
+            b.perchT = 1.6 + F.rand() * 2.6;
+          }
+        }
       }
+
+      // Heading eases toward velocity in flight and toward the rest pose on a letter.
+      let want = b.angle;
+      if (b.state === 'perch') {
+        want = b.targetAngle;
+      } else {
+        const sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+        if (b.state === 'land' && sp < 22) want = b.targetAngle;
+        else if (sp > 6) want = Math.atan2(b.vy, b.vx);
+      }
+      let dA = want - b.angle;
+      while (dA > Math.PI) dA -= TAU;
+      while (dA < -Math.PI) dA += TAU;
+      b.angle += dA * (1 - Math.exp(-dt * (b.state === 'perch' ? 10 : 14)));
     }
   }
 
-  function drawButterfly(c, b, t, still) {
+
+  /* ── Pointer as wind ──────────────────────────────────────────── */
+  if (footerEl) {
+    footerEl.addEventListener('pointermove', (event) => {
+      if (reduce.matches || !finePointer.matches || event.pointerType === 'touch') return;
+      const F = flight;
+      if (!F) return;
+      const r = footerEl.getBoundingClientRect();
+      const x = event.clientX - r.left;
+      const y = event.clientY - r.top;
+      const now = performance.now();
+
+      let ivx = 0, ivy = 0;
+      if (wind.lastEvt) {
+        const dtE = clamp((now - wind.lastEvt) / 1000, 0.004, 0.1);
+        ivx = clamp((x - wind.ex) / dtE, -1400, 1400);
+        ivy = clamp((y - wind.ey) / dtE, -1400, 1400);
+      }
+      wind.ex = x; wind.ey = y; wind.lastEvt = now;
+      wind.x = x; wind.y = y;
+      wind.vx += (ivx - wind.vx) * 0.5;
+      wind.vy += (ivy - wind.vy) * 0.5;
+      wind.pulse = 1;
+
+      const pspeed = Math.sqrt(wind.vx * wind.vx + wind.vy * wind.vy);
+      if (pspeed < 28) return; // a resting or drifting pointer stays calm
+
+      // Startle perched/landing butterflies within reach, carrying the
+      // pointer's velocity direction and projecting the escape forward.
+      const reach = Math.max(46, Math.min(68, F.w * 0.05));
+      for (let k = 0; k < F.list.length; k++) {
+        const b = F.list[k];
+        if (b.state !== 'perch' && b.state !== 'land') continue;
+        if (b.cooldown > 0) continue;
+        const bx = b.x - x;
+        const by = b.y - y;
+        const bd = Math.sqrt(bx * bx + by * by);
+        if (bd > reach + (b.state === 'land' ? 16 : 0)) continue;
+        const pdx = wind.vx / pspeed;
+        const pdy = wind.vy / pspeed;
+        let ex, ey;
+        if (bd > 4) { ex = bx / bd + pdx * 0.5; ey = by / bd + pdy * 0.5; }
+        else { ex = pdx; ey = pdy; }
+        const projected = clamp(28 + project(pspeed * 0.55, LAUNCH_DRAG), 34, 190);
+        const launch = Math.min(230, 46 + pspeed * 0.38);
+        startle(b, F, ex, ey, launch, projected);
+      }
+    }, { passive: true });
+
+    const calmWind = () => { wind.lastEvt = 0; wind.vx = 0; wind.vy = 0; };
+    footerEl.addEventListener('pointerleave', calmWind);
+    footerEl.addEventListener('pointercancel', calmWind);
+  }
+
+  function drawButterfly(c, b, t, still, F) {
     const pal = b.pal;
     let open;
-    if (b.state === 'perch') {
-      open = still ? b.rest : b.rest + 0.10 * Math.sin(t * 1.35 + b.p1) + 0.035 * Math.sin(t * 2.9 + b.p2);
-    } else if (still) {
+    if (still) {
       open = b.rest;
     } else {
-      open = 0.24 + 0.76 * (0.5 + 0.5 * Math.cos(b.flap));
+      const flyOpen = 0.36 + 0.64 * (0.5 + 0.5 * Math.cos(b.flap));
+      const restOpen = b.rest + 0.10 * Math.sin(t * 1.35 + b.p1) + 0.035 * Math.sin(t * 2.9 + b.p2);
+      const g = clamp(b.grounded, 0, 1);
+      open = flyOpen * (1 - g) + restOpen * g;
+      if (open < 0.12) open = 0.12;
     }
-    if (open < 0.12) open = 0.12;
+
+    // Subtle longitudinal stretch encodes speed during a startled escape.
+    const sp = still || b.state === 'perch' ? 0 : Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+    const stretch = 1 + Math.min(0.16, sp / 1600);
+    const px = softBound(b.x, 3, F.w - 3, F.w);
+    const py = softBound(b.y, 3, F.h - 3, F.h);
 
     c.save();
-    c.translate(b.x, b.y);
+    c.translate(px, py);
     c.rotate(b.angle + (b.state === 'perch' && !still ? 0.025 * Math.sin(t * 1.1 + b.p3) : 0));
-    c.scale(b.s, b.s);
+    c.scale(b.s * stretch, b.s / Math.sqrt(stretch));
 
     // Wings, mirrored either side of the body and folded by `open`.
     c.save();
@@ -673,7 +920,7 @@
     fctx.setTransform(F.dpr, 0, 0, F.dpr, 0, 0);
     fctx.clearRect(0, 0, F.w, F.h);
     const still = reduce.matches;
-    for (let k = 0; k < F.list.length; k++) drawButterfly(fctx, F.list[k], F.t, still);
+    for (let k = 0; k < F.list.length; k++) drawButterfly(fctx, F.list[k], F.t, still, F);
     fctx.globalAlpha = 1;
   }
 
@@ -697,7 +944,7 @@
     const dt = Math.min(0.05, ptr.last ? (now - ptr.last) / 1000 : 0.016);
     ptr.last = now;
 
-    if (visible) updateButterflies(dt);
+    if (visible) updateButterflies(dt, now);
 
     // The ripple follows movement, not mere presence: once the pointer rests,
     // the water settles and the loop can stop.
@@ -784,7 +1031,7 @@
   function spawnPress(event, strength) {
     if (reduce.matches) return;
     const p = localPoint(event);
-    presses.push({ x: p.x, y: p.y, t0: performance.now(), strength });
+    presses.push({ id: ++pressSeq, x: p.x, y: p.y, t0: performance.now(), strength });
     if (presses.length > 4) presses.shift();
     kick();
   }
