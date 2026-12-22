@@ -564,3 +564,264 @@
     document.fonts.ready.then(() => { build(); });
   }
 })();
+
+/* ══════════════════════════════════════════════════════════════════
+   FOOTER ART — the wetland illustration draws itself, live, in colour.
+   Starts when the panel scrolls into view, pauses off-screen, resumes,
+   and takes 60 seconds from first colour to the finished artwork.
+   No tool is drawn: colour blooms along a continuous path. Each frame
+   only paints the small patch under the new brush stamps, so the work
+   per frame stays tiny.
+   ══════════════════════════════════════════════════════════════════ */
+(() => {
+  'use strict';
+
+  const D = window.KORA_WETLAND_SKETCH;
+  const wrap = document.getElementById('wetlandArt');
+  const stage = wrap ? wrap.querySelector('.footer__art-stage') : null;
+  const img = document.getElementById('wetlandImg');
+  const canvas = document.getElementById('wetlandCanvas');
+  if (!D || !wrap || !stage || !img || !canvas) return;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if (reduce.matches) return; // static illustration is the reduced-motion state
+
+  /* ── Decode the pre-computed path: x, y, time (16-bit, 3 per point) ── */
+  const count = D.count;
+  let xs, ys, ts;
+  try {
+    const raw = atob(D.data);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const dv = new DataView(bytes.buffer);
+    xs = new Float32Array(count);
+    ys = new Float32Array(count);
+    ts = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const o = i * 6;
+      xs[i] = dv.getUint16(o, true) / 65535;
+      ys[i] = dv.getUint16(o + 2, true) / 65535;
+      ts[i] = dv.getUint16(o + 4, true) / 65535;
+    }
+  } catch (err) {
+    return;
+  }
+
+  const DURATION = D.duration;            // 60,000 ms
+  const RADIUS_N = D.radius / D.width;    // brush radius relative to panel width
+  const PAPER = '#F8F6F0';
+
+  /* ── Small patch buffer + soft brush stamp ─────────────────── */
+  const patch = document.createElement('canvas');
+  const pctx = patch.getContext('2d');
+  if (!pctx) return;
+
+  /* ── State ─────────────────────────────────────────────────── */
+  let built = false;
+  let pxW = 0;
+  let pxH = 0;
+  let radiusPx = 0;
+  let stampSize = 0;
+  let stampX = 0;
+  let stampY = 0;
+  let state = 'idle'; // idle | drawing | paused | done
+  let inView = false;
+  let raf = 0;
+  let elapsed = 0;
+  let last = 0;
+  let lastStamp = -1;
+  let resizeTimer = 0;
+  let doneTimer = 0;
+
+  function makeStamp() {
+    stampSize = Math.ceil(radiusPx * 2) + 2;
+    stampX = stampSize / 2;
+    stampY = stampSize / 2;
+    patch.width = stampSize;
+    patch.height = stampSize;
+  }
+
+  // Paint one soft-brush patch: the real artwork inside the brush footprint,
+  // fading to the paper at the stamp edge.
+  function stampAt(i) {
+    const cx = xs[i] * pxW;
+    const cy = ys[i] * pxH;
+    const x0 = Math.round(cx - stampX);
+    const y0 = Math.round(cy - stampY);
+    const x1 = x0 + stampSize;
+    const y1 = y0 + stampSize;
+    const cx0 = Math.max(0, x0);
+    const cy0 = Math.max(0, y0);
+    const cx1 = Math.min(pxW, x1);
+    const cy1 = Math.min(pxH, y1);
+    if (cx1 <= cx0 || cy1 <= cy0) return;
+    const pw = cx1 - cx0;
+    const ph = cy1 - cy0;
+    const sx = img.naturalWidth / pxW;
+    const sy = img.naturalHeight / pxH;
+
+    pctx.setTransform(1, 0, 0, 1, 0, 0);
+    pctx.globalCompositeOperation = 'source-over';
+    pctx.clearRect(0, 0, stampSize, stampSize);
+    pctx.drawImage(img, cx0 * sx, cy0 * sy, pw * sx, ph * sy, 0, 0, pw, ph);
+    pctx.globalCompositeOperation = 'destination-in';
+    const g = pctx.createRadialGradient(
+      stampX + (x0 - cx0), stampY + (y0 - cy0), 0,
+      stampX + (x0 - cx0), stampY + (y0 - cy0), radiusPx
+    );
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(0.58, 'rgba(0,0,0,1)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    pctx.fillStyle = g;
+    pctx.fillRect(0, 0, pw, ph);
+    pctx.globalCompositeOperation = 'source-over';
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(patch, 0, 0, pw, ph, cx0, cy0, pw, ph);
+  }
+
+  function advance(ms) {
+    const t = Math.min(1, ms / DURATION);
+    while (lastStamp + 1 < count && ts[lastStamp + 1] <= t) {
+      lastStamp++;
+      stampAt(lastStamp);
+    }
+  }
+
+  function fillPaper() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, pxW, pxH);
+  }
+
+  function build() {
+    const cssW = stage.clientWidth;
+    const cssH = stage.clientHeight;
+    if (!cssW || !cssH) return false;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    pxW = Math.round(cssW * dpr);
+    pxH = Math.round(cssH * dpr);
+    canvas.width = pxW;
+    canvas.height = pxH;
+    radiusPx = RADIUS_N * pxW;
+    makeStamp();
+    fillPaper();
+    lastStamp = -1;
+    advance(Math.min(elapsed, DURATION));
+    return true;
+  }
+
+  /* ── Playback ──────────────────────────────────────────────── */
+  function frame(now) {
+    raf = 0;
+    if (state !== 'drawing') return;
+    const dt = Math.min(64, Math.max(0, now - last));
+    last = now;
+    elapsed += dt;
+    advance(elapsed);
+    if (elapsed >= DURATION) {
+      finish();
+      return;
+    }
+    raf = requestAnimationFrame(frame);
+  }
+
+  function pause() {
+    if (state !== 'drawing') return;
+    state = 'paused';
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  function start() {
+    if (!built || !inView || reduce.matches) return;
+    if (state !== 'idle' && state !== 'paused') return;
+    if (doneTimer) { clearTimeout(doneTimer); doneTimer = 0; }
+    const first = state === 'idle';
+    state = 'drawing';
+    if (first) {
+      wrap.classList.add('canvas-active');
+      fillPaper();
+      advance(0); // first touch of colour appears immediately
+    }
+    last = performance.now();
+    if (!raf) raf = requestAnimationFrame(frame);
+  }
+
+  function finish() {
+    if (state === 'done') return;
+    state = 'done';
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    elapsed = DURATION;
+    advance(DURATION);
+    wrap.classList.add('is-done');
+    // Cross-fade to the full-resolution image, then release the canvas.
+    doneTimer = window.setTimeout(() => {
+      doneTimer = 0;
+      wrap.classList.remove('canvas-active', 'is-done');
+    }, 680);
+  }
+
+  function onImageReady() {
+    if (built || !img.complete || !img.naturalWidth) return;
+    elapsed = 0;
+    if (!build()) return;
+    built = true;
+    if (inView) start();
+  }
+
+  if (img.complete && img.naturalWidth) {
+    onImageReady();
+  } else {
+    img.addEventListener('load', onImageReady, { once: true });
+  }
+
+  /* ── Visibility ────────────────────────────────────────────── */
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        inView = entry.isIntersecting;
+        if (inView) start();
+        else pause();
+      });
+    }, { threshold: 0.25 });
+    io.observe(wrap);
+  } else {
+    inView = true;
+    if (built) start();
+  }
+
+  if (typeof reduce.addEventListener === 'function') {
+    reduce.addEventListener('change', () => {
+      if (!reduce.matches) return;
+      state = 'done';
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      if (doneTimer) { clearTimeout(doneTimer); doneTimer = 0; }
+      wrap.classList.remove('canvas-active', 'is-done');
+    });
+  }
+
+  /* ── Resize: rebuild buffers and replay stamps up to the current moment ── */
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (!built || state === 'done') return;
+      const wasDrawing = state === 'drawing';
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      lastStamp = -1;
+      if (!build()) return;
+      if (wasDrawing) {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
+    }, 150);
+  }, { passive: true });
+})();

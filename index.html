@@ -6,8 +6,8 @@
   <title>korawater</title>
   <meta name="description" content="The First Drop — a Kora brand film. Inspired by the Odia letter ‘ka’, the first sound in our script and the first drop from our source.">
   <meta name="theme-color" content="#0E2E1B">
-  <link rel="icon" href="assets/logos/favicon.svg?v=460" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=460">
+  <link rel="icon" href="assets/logos/favicon.svg?v=470" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css?v=470">
 </head>
 <body>
 
@@ -50,8 +50,16 @@
         <canvas class="footer__canvas" id="wordmarkCanvas" role="img" aria-label="Kora"></canvas>
       </div>
     </div>
+
+    <section class="footer__art" id="wetlandArt" aria-label="Kora wetland illustration, drawn live">
+      <div class="footer__art-stage">
+        <img class="footer__art-img" id="wetlandImg" src="assets/art/kora-wetland.jpg" width="1920" height="1080" loading="lazy" decoding="async" alt="Colour illustration of the Koraput wetland: a wooden boat on still water surrounded by palms, reeds, a hornbill, parrots and langurs.">
+        <canvas class="footer__art-canvas" id="wetlandCanvas" aria-hidden="true"></canvas>
+      </div>
+    </section>
   </footer>
 
-  <script src="script.js?v=460"></script>
+  <script src="assets/art/wetland-path.js?v=470"></script>
+  <script src="script.js?v=470"></script>
 </body>
 </html>
