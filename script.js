@@ -431,6 +431,92 @@
     return v;
   }
 
+  // Wing finish: ASCII glyph mosaic (default) or the original flat vector
+  // wings. Flip GLYPH_WINGS to false for the flat version.
+  const GLYPH_WINGS = true;
+  const WING_BOUNDS = { x0: -0.62, x1: 0.86, y0: -1.08, y1: 1.08 };
+  const GLYPH_LETTERS = 'KORASM';
+
+  // Pre-render one butterfly's pair of glyph-mosaic wings into an offscreen
+  // canvas at device resolution. The loop only ever blits this sprite — text
+  // is never laid out per frame, so the flapping stays cheap and crisp.
+  function buildWingSprite(pal, s, dpr, seed) {
+    const { x0, x1, y0, y1 } = WING_BOUNDS;
+    const res = Math.max(1, dpr);
+    const scalePx = s * res;
+    const W = Math.max(8, Math.round((x1 - x0) * scalePx));
+    const H = Math.max(8, Math.round((y1 - y0) * scalePx));
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const g = cv.getContext('2d');
+    if (!g) return null;
+
+    // Wing outlines in local units, mapped into sprite pixels for both sides.
+    const foreLocal = new Path2D();
+    foreLocal.moveTo(0.08, 0.04);
+    foreLocal.bezierCurveTo(0.4, 0.1, 0.78, 0.38, 0.74, 0.72);
+    foreLocal.bezierCurveTo(0.71, 0.9, 0.46, 0.95, 0.22, 0.84);
+    foreLocal.bezierCurveTo(0.03, 0.75, -0.06, 0.42, -0.02, 0.1);
+    foreLocal.closePath();
+    const hindLocal = new Path2D();
+    hindLocal.moveTo(-0.02, 0.06);
+    hindLocal.bezierCurveTo(0.16, 0.28, 0.2, 0.64, 0.03, 0.82);
+    hindLocal.bezierCurveTo(-0.16, 1.0, -0.5, 0.86, -0.53, 0.56);
+    hindLocal.bezierCurveTo(-0.55, 0.32, -0.32, 0.1, -0.02, 0.06);
+    hindLocal.closePath();
+    const fore = new Path2D();
+    const hind = new Path2D();
+    for (let side = -1; side <= 1; side += 2) {
+      const M = new DOMMatrix([
+        scalePx, 0, 0, side * scalePx,
+        -x0 * scalePx, -y0 * scalePx
+      ]);
+      fore.addPath(foreLocal, M);
+      hind.addPath(hindLocal, M);
+    }
+
+    const rand = mulberry32(seed);
+    const cell = Math.max(3, s * 0.2) * res;
+    g.font = '700 ' + (cell * 1.18).toFixed(2) + 'px ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+
+    const cols = Math.ceil(W / cell);
+    const rows = Math.ceil(H / cell);
+    const offX = (cols * cell - W) / 2;
+    const offY = (rows * cell - H) / 2;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cx = c * cell + cell / 2 - offX;
+        const cy = r * cell + cell / 2 - offY;
+        if (cx < 0 || cy < 0 || cx > W || cy > H) continue;
+        const inFore = g.isPointInPath(fore, cx, cy);
+        if (!inFore && !g.isPointInPath(hind, cx, cy)) continue;
+        const ux = x0 + cx / scalePx;
+        const uy = Math.abs(y0 + cy / scalePx);
+        let col;
+        if (inFore) {
+          col = pal.fore;
+          if (Math.hypot(ux - 0.46, uy - 0.52) < 0.145) col = pal.spot;
+          else if (Math.hypot(ux - 0.62, uy - 0.7) < 0.1) col = pal.accent;
+          else if (rand() < 0.22) col = pal.edge;
+          else if (rand() < 0.16) col = pal.spot;
+        } else {
+          col = pal.hind;
+          if (Math.hypot(ux + 0.3, uy - 0.68) < 0.1) col = pal.spot;
+          else if (Math.hypot(ux - 0.02, uy - 0.58) < 0.11) col = pal.hindEdge;
+          else if (rand() < 0.26) col = pal.hindEdge;
+          else if (rand() < 0.14) col = pal.spot;
+        }
+        const ch = GLYPH_LETTERS[(rand() * GLYPH_LETTERS.length) | 0];
+        g.fillStyle = col;
+        g.fillText(ch, cx, cy);
+      }
+    }
+    return cv;
+  }
+
   function buildButterflies() {
     if (!fctx || !footerEl || !state) return;
     const fw = footerEl.clientWidth;
@@ -451,7 +537,7 @@
     if (!dots.length) { flight = null; return; }
 
     const rand = mulberry32(0x0b0773f1);
-    const size = Math.max(12, Math.min(18.5, fw * 0.0132));
+    const size = Math.max(13, Math.min(20.5, fw * 0.0144));
     const marginX = Math.max(14, fw * 0.03);
     const marginY = 12;
 
@@ -493,9 +579,10 @@
     const startZones = [0.36, 0.12, 0.86]; // O, K, A
     for (let i = 0; i < 3; i++) {
       const p = pickPerch(startZones[i]);
-      flight.list.push({
+      const b = {
         pal: WINGS[i],
         s: size * (0.86 + rand() * 0.24),
+        wingSprite: null,
         x: p.x, y: p.y, vx: 0, vy: 0,
         angle: p.angle, targetAngle: p.angle,
         state: 'perch',
@@ -517,7 +604,9 @@
         f4: 1.2 + rand() * 1.3,
         p1: rand() * TAU, p2: rand() * TAU, p3: rand() * TAU, p4: rand() * TAU,
         wAmp: 0.7 + rand() * 0.45
-      });
+      };
+      if (GLYPH_WINGS) b.wingSprite = buildWingSprite(b.pal, b.s, fdpr, 0x9e3779 + i * 7919);
+      flight.list.push(b);
     }
   }
 
@@ -846,6 +935,10 @@
     // Wings, mirrored either side of the body and folded by `open`.
     c.save();
     c.scale(1, open);
+    if (GLYPH_WINGS && b.wingSprite) {
+      c.globalAlpha = pal.alpha;
+      c.drawImage(b.wingSprite, WING_BOUNDS.x0, WING_BOUNDS.y0, WING_BOUNDS.x1 - WING_BOUNDS.x0, WING_BOUNDS.y1 - WING_BOUNDS.y0);
+    } else {
     for (let side = -1; side <= 1; side += 2) {
       c.save();
       c.scale(1, side);
@@ -890,6 +983,7 @@
       c.beginPath(); c.arc(-0.3, 0.68, 0.055, 0, TAU); c.fill();
 
       c.restore();
+    }
     }
     c.restore();
 
