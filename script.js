@@ -431,9 +431,11 @@
     return v;
   }
 
-  // Wing finish: ASCII glyph mosaic (default) or the original flat vector
-  // wings. Flip GLYPH_WINGS to false for the flat version.
-  const GLYPH_WINGS = true;
+  // Wing finish: original flat vector wings (default) or the ASCII glyph
+  // mosaic. Flip GLYPH_WINGS to true for the glyph version (and enlarge the
+  // butterfly size below to Math.max(13, Math.min(20.5, fw * 0.0144)) so the
+  // glyph cells stay legible).
+  const GLYPH_WINGS = false;
   const WING_BOUNDS = { x0: -0.62, x1: 0.86, y0: -1.08, y1: 1.08 };
   const GLYPH_LETTERS = 'KORASM';
 
@@ -537,7 +539,7 @@
     if (!dots.length) { flight = null; return; }
 
     const rand = mulberry32(0x0b0773f1);
-    const size = Math.max(13, Math.min(20.5, fw * 0.0144));
+    const size = Math.max(12, Math.min(18.5, fw * 0.0132));
     const marginX = Math.max(14, fw * 0.03);
     const marginY = 12;
 
