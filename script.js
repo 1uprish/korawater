@@ -193,6 +193,8 @@
   const PRESS_SPEED = 260;     // px per second
   const PRESS_BAND = 34;       // px half-width of the ring
   const MOVE_IDLE = 140;       // ms without pointer movement before the water settles
+  const STIPPLE_DUR = 2000;    // ms for the wordmark to develop as a stipple print on first view
+  const STIPPLE_GLINT_DELAY = 240; // ms after the print settles before the glint begins
 
   let state = null;
   let running = false;
@@ -202,6 +204,8 @@
   let glintTimer = 0;
   let presses = [];
   let lastPointerType = 'mouse';
+  const stipple = { active: false, t: 0 };
+  let stippled = false;
 
   const ptr = { x: 0, y: 0, tx: 0, ty: 0, inside: false, energy: 0, last: 0, lastMove: 0 };
 
@@ -263,11 +267,23 @@
         if (!ctx.isPointInPath(shapes, x, y)) continue;
         let size = 0.78 + r1 * 0.44;
         if (r3 > 0.915) size += 0.22 + r2 * 0.16; // sparse fuller dots
+        // Hash-based stipple schedule (independent of the dot-pattern RNG):
+        // a soft left-to-right print wave with organic jitter. Each dot has
+        // its own start time (t0) and grow window (fade), both in 0..1.
+        const h1 = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+        const nA = h1 - Math.floor(h1);
+        const h2 = Math.sin(x * 39.3467 + y * 11.1351 + 4.123) * 24634.6345;
+        const nB = h2 - Math.floor(h2);
+        const fade = 0.10 + nB * 0.08;
+        const fx = Math.min(1, Math.max(0, (x - pad) / (w - pad * 2)));
+        const t0 = (1 - fade) * (fx * 0.68 + nA * 0.32);
         dots.push({
           x,
           y,
           r: gap * 0.3 * size,
-          a: 0.58 + r2 * 0.42
+          a: 0.58 + r2 * 0.42,
+          t0,
+          fade
         });
       }
     }
@@ -323,10 +339,21 @@
     }
     const hasPresses = livePresses.length > 0;
 
+    const stippleOn = stipple.active && !reduce.matches;
+    const stipplePending = !stippled && !stipple.active && !reduce.matches;
+
     for (let i = 0; i < dots.length; i++) {
       const d = dots[i];
-      let rr = d.r;
-      let aa = d.a;
+      let dg = 1;
+      if (stippleOn) {
+        const q = (stipple.t / STIPPLE_DUR - d.t0) / d.fade;
+        if (q <= 0) continue;
+        dg = q >= 1 ? 1 : 1 - Math.pow(1 - q, 3);
+      } else if (stipplePending) {
+        continue;
+      }
+      let rr = d.r * (0.28 + 0.72 * dg);
+      let aa = d.a * dg;
 
       if (pOn) {
         const dx = d.x - px;
@@ -862,7 +889,7 @@
     footerEl.addEventListener('pointermove', (event) => {
       if (reduce.matches || !finePointer.matches || event.pointerType === 'touch') return;
       const F = flight;
-      if (!F) return;
+      if (!F || !stippled) return;
       const r = footerEl.getBoundingClientRect();
       const x = event.clientX - r.left;
       const y = event.clientY - r.top;
@@ -910,8 +937,9 @@
     footerEl.addEventListener('pointercancel', calmWind);
   }
 
-  function drawButterfly(c, b, t, still, F) {
+  function drawButterfly(c, b, t, still, F, alphaMul) {
     const pal = b.pal;
+    const A = alphaMul == null ? 1 : alphaMul;
     let open;
     if (still) {
       open = b.rest;
@@ -938,13 +966,13 @@
     c.save();
     c.scale(1, open);
     if (GLYPH_WINGS && b.wingSprite) {
-      c.globalAlpha = pal.alpha;
+      c.globalAlpha = pal.alpha * A;
       c.drawImage(b.wingSprite, WING_BOUNDS.x0, WING_BOUNDS.y0, WING_BOUNDS.x1 - WING_BOUNDS.x0, WING_BOUNDS.y1 - WING_BOUNDS.y0);
     } else {
     for (let side = -1; side <= 1; side += 2) {
       c.save();
       c.scale(1, side);
-      c.globalAlpha = pal.alpha;
+      c.globalAlpha = pal.alpha * A;
 
       // Hindwing
       c.beginPath();
@@ -973,12 +1001,12 @@
       c.stroke();
 
       // Markings
-      c.globalAlpha = pal.alpha * 0.92;
+      c.globalAlpha = pal.alpha * 0.92 * A;
       c.fillStyle = pal.spot;
       c.beginPath(); c.arc(0.46, 0.52, 0.105, 0, TAU); c.fill();
       c.fillStyle = pal.accent;
       c.beginPath(); c.arc(0.6, 0.72, 0.06, 0, TAU); c.fill();
-      c.globalAlpha = pal.alpha * 0.8;
+      c.globalAlpha = pal.alpha * 0.8 * A;
       c.fillStyle = pal.hindEdge;
       c.beginPath(); c.arc(0.02, 0.58, 0.085, 0, TAU); c.fill();
       c.fillStyle = pal.spot;
@@ -990,7 +1018,7 @@
     c.restore();
 
     // Body, head and antennae (not folded)
-    c.globalAlpha = 1;
+    c.globalAlpha = A;
     c.fillStyle = pal.body;
     c.beginPath();
     c.ellipse(0, 0, 0.4, 0.105, 0, 0, TAU);
@@ -1016,7 +1044,18 @@
     fctx.setTransform(F.dpr, 0, 0, F.dpr, 0, 0);
     fctx.clearRect(0, 0, F.w, F.h);
     const still = reduce.matches;
-    for (let k = 0; k < F.list.length; k++) drawButterfly(fctx, F.list[k], F.t, still, F);
+    // The butterflies fade in as the stipple print finishes; they stay
+    // hidden while the wordmark is still developing or not yet in view.
+    let mul = 1;
+    if (!still) {
+      if (stippled) mul = 1;
+      else if (stipple.active) {
+        mul = clamp((stipple.t - (STIPPLE_DUR - 420)) / 420, 0, 1);
+        mul = mul * mul * (3 - 2 * mul);
+      } else mul = 0;
+    }
+    if (mul <= 0) { fctx.globalAlpha = 1; return; }
+    for (let k = 0; k < F.list.length; k++) drawButterfly(fctx, F.list[k], F.t, still, F, mul);
     fctx.globalAlpha = 1;
   }
 
@@ -1040,7 +1079,17 @@
     const dt = Math.min(0.05, ptr.last ? (now - ptr.last) / 1000 : 0.016);
     ptr.last = now;
 
-    if (visible) updateButterflies(dt, now);
+    if (visible && stipple.active) {
+      stipple.t += dt * 1000;
+      if (stipple.t >= STIPPLE_DUR) {
+        stipple.t = STIPPLE_DUR;
+        stipple.active = false;
+        stippled = true;
+        scheduleGlint(STIPPLE_GLINT_DELAY);
+      }
+    }
+
+    if (visible && stippled) updateButterflies(dt, now);
 
     // The ripple follows movement, not mere presence: once the pointer rests,
     // the water settles and the loop can stop.
@@ -1149,16 +1198,31 @@
   });
 
   /* ── Visibility + preference + resize ──────────────────────── */
+  // First time the footer enters view, the dotted wordmark develops as a
+  // stipple print (2s). The print develops once per page view; later
+  // entries keep the full wordmark and earn the usual glint instead.
+  function enterView() {
+    if (reduce.matches) {
+      paint(performance.now());
+      return;
+    }
+    if (!stippled) {
+      if (!stipple.active) {
+        stipple.active = true;
+        stipple.t = 0;
+      }
+      kick();
+    } else if (!running && !glintTimer && !isGlintActive(performance.now())) {
+      scheduleGlint(GLINT_FIRST);
+    }
+  }
+
   if ('IntersectionObserver' in window) {
     const io = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         visible = entry.isIntersecting;
         if (visible) {
-          if (reduce.matches) {
-            paint(performance.now());
-          } else if (!running && !glintTimer && !isGlintActive(performance.now())) {
-            scheduleGlint(GLINT_FIRST);
-          }
+          enterView();
         } else {
           clearGlintTimer();
           if (isGlintActive(performance.now())) {
@@ -1171,12 +1235,15 @@
     io.observe(wrap);
   } else {
     visible = true;
-    if (!reduce.matches) scheduleGlint(GLINT_FIRST);
+    enterView();
   }
 
   if (typeof reduce.addEventListener === 'function') {
     reduce.addEventListener('change', () => {
       if (reduce.matches) {
+        stipple.active = false;
+        stipple.t = STIPPLE_DUR;
+        stippled = true;
         clearGlintTimer();
         presses = [];
         ptr.inside = false;
@@ -1185,8 +1252,8 @@
         glintStart = -1e9;
         resetButterflies();
         paint(performance.now());
-      } else if (visible && !running && !glintTimer && !isGlintActive(performance.now())) {
-        scheduleGlint(GLINT_FIRST);
+      } else if (visible) {
+        enterView();
       }
     });
   }
@@ -1201,9 +1268,7 @@
       ptr.energy = 0;
       ptr.lastMove = 0;
       build();
-      if (visible && !reduce.matches && !running && !glintTimer && !isGlintActive(performance.now())) {
-        scheduleGlint(GLINT_FIRST);
-      }
+      if (visible && !reduce.matches) enterView();
     }, 120);
   }, { passive: true });
 
